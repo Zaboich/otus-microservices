@@ -1,0 +1,51 @@
+# Значения по умолчанию для user-service.
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 2
+
+image:
+  repository: zaboich/user-service
+  tag: amd64
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: true
+  className: nginx
+  host: arch.homework
+  # Сервис сам обслуживает префикс /api/v1, rewrite не нужен.
+  path: /api/v1
+
+# Настройки приложения. Всё, кроме пароля, попадает в ConfigMap чарта.
+config:
+  httpPort: 8000
+  logLevel: info
+  db:
+    # Сервис PostgreSQL, который создаёт чарт: <имя релиза>-postgresql.
+    host: postgres-postgresql
+    port: 5432
+    name: users
+    user: app
+
+# Secret с паролями чарт не создаёт, а ссылается на существующий: тот же
+# Secret использует чарт PostgreSQL (auth.existingSecret).
+dbCredentials:
+  secretName: user-service-db-credentials
+  passwordKey: password
+
+# Миграции выполняются Job-хуком до установки и до обновления релиза.
+migrations:
+  enabled: true
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 16Mi
+  limits:
+    cpu: 250m
+    memory: 64Mi

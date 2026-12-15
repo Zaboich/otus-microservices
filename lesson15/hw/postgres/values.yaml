@@ -1,0 +1,29 @@
+# PostgreSQL для сервиса пользователей. Устанавливается чартом Bitnami:
+#   helm install postgres oci://registry-1.docker.io/bitnamicharts/postgresql \
+#     --version 18.12.34 -n otus-microservices-15 -f postgres/values.yaml
+architecture: standalone
+
+image:
+  # У образа bitnami/postgresql нет семантических тегов, чарт по умолчанию ставит latest.
+  # Для воспроизводимости зафиксирован digest образа PostgreSQL 18.7.0 (appVersion чарта),
+  # на котором проверено это ДЗ.
+  digest: sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567
+
+auth:
+  # Сервис подключается под отдельным пользователем app к базе users.
+  username: app
+  database: users
+  # Пароли в values не хранятся: чарт и сервис используют общий Secret
+  # из k8s/10-secret.yaml (ключи postgres-password и password).
+  existingSecret: user-service-db-credentials
+
+primary:
+  persistence:
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

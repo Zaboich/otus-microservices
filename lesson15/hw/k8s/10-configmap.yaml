@@ -1,0 +1,14 @@
+# Настройки сервиса. Всё, кроме пароля, приложение читает из этой ConfigMap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-service-config
+  namespace: otus-microservices-15
+data:
+  HTTP_PORT: "8000"
+  LOG_LEVEL: info
+  # Сервис PostgreSQL, который создаёт чарт: <имя релиза>-postgresql.
+  DB_HOST: postgres-postgresql
+  DB_PORT: "5432"
+  DB_NAME: users
+  DB_USER: app

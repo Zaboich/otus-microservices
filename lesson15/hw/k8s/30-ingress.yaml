@@ -1,0 +1,21 @@
+# Сервис доступен по адресам из контракта: http://arch.homework/api/v1/user/{userId}.
+# Правило / из lesson 12 (namespace otus-microservices-12) остаётся на месте:
+# пути /api/v1 конкретнее и не пересекаются с ним.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: user-service-ingress
+  namespace: otus-microservices-15
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: arch.homework
+      http:
+        paths:
+          - path: /api/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: user-service-svc
+                port:
+                  number: 80

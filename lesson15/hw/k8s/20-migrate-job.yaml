@@ -1,0 +1,61 @@
+# Первоначальные миграции: Job запускает CLI migrate из образа сервиса, файлы
+# миграций лежат в том же образе. Повторный запуск безопасен: применённые
+# версии пропускаются.
+#
+# Чтобы прогнать миграции заново, сначала удалите Job: законченный Job
+# повторно не выполняется.
+#   kubectl delete job user-service-migrate -n otus-microservices-15
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: user-service-migrate
+  namespace: otus-microservices-15
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: user-service-migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: zaboich/user-service:amd64
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/migrate"]
+          args:
+            - -verbose
+            - -path=/app/migrations
+            - -database=postgres://$(DB_USER)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
+            - up
+          envFrom:
+            - configMapRef:
+                name: user-service-config
+          # Пароль передаётся через переменную окружения драйвера и не попадает
+          # в строку запуска процесса.
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: user-service-db-credentials
+                  key: password
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL

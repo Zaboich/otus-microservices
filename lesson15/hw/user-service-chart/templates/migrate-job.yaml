@@ -1,0 +1,73 @@
+{{- if .Values.migrations.enabled }}
+# Миграции применяются до установки и до обновления релиза: Job запускает CLI
+# migrate из образа сервиса, Helm ждёт его завершения.
+#
+# Хук удаляется после успешного выполнения, поэтому при следующем обновлении
+# Job создаётся заново. Переменные заданы прямо в шаблоне, а не через ConfigMap
+# чарта: на этапе pre-install его ещё не существует.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "user-service.fullname" . }}-migrate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "user-service.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "user-service.selectorLabels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ include "user-service.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/migrate"]
+          args:
+            - -verbose
+            - -path=/app/migrations
+            - -database=postgres://$(DB_USER)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
+            - up
+          # Пароль передаётся через переменную окружения драйвера и не попадает
+          # в строку запуска процесса.
+          env:
+            - name: DB_HOST
+              value: {{ .Values.config.db.host | quote }}
+            - name: DB_PORT
+              value: {{ .Values.config.db.port | quote }}
+            - name: DB_NAME
+              value: {{ .Values.config.db.name | quote }}
+            - name: DB_USER
+              value: {{ .Values.config.db.user | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.dbCredentials.secretName }}
+                  key: {{ .Values.dbCredentials.passwordKey }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+{{- end }}
