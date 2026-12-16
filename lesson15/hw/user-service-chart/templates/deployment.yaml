@@ -17,8 +17,7 @@ spec:
         {{- include "user-service.labels" . | nindent 8 }}
         app.kubernetes.io/component: api
       annotations:
-        # Переменные приходят из ConfigMap, поэтому при любом его изменении
-        # сумма меняется и поды пересоздаются.
+        # Переменные приходят из ConfigMap, поэтому при любом его изменении сумма меняется и поды пересоздаются.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       securityContext:
