@@ -1,24 +1,26 @@
 {{- if .Values.migrations.enabled }}
-# Миграции применяются до установки и до обновления релиза: Job запускает CLI
-# migrate из образа сервиса, Helm ждёт его завершения.
+# Миграции применяет Job, который запускает CLI migrate из образа сервиса.
 #
-# Хук удаляется после успешного выполнения, поэтому при следующем обновлении
-# Job создаётся заново. Переменные заданы прямо в шаблоне, а не через ConfigMap
-# чарта: на этапе pre-install его ещё не существует.
+# База данных ставится вместе с релизом, поэтому Job не хук: он создаётся вместе
+# с остальными ресурсами, а его init-контейнер ждёт, пока база начнёт принимать
+# соединения. Приложение в это время не готово: readiness проверяет наличие
+# таблицы users.
+#
+# В имени Job есть номер ревизии Helm: шаблон законченного Job неизменяем, и
+# иначе helm upgrade падал бы при попытке его обновить. Job прежней ревизии
+# удаляется Helm при переходе на другую, поэтому миграции выполняются заново
+# при каждом upgrade и rollback. Законченный Job подчищается по TTL.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "user-service.fullname" . }}-migrate
+  name: {{ include "user-service.fullname" . }}-migrate-{{ .Release.Revision }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "user-service.labels" . | nindent 4 }}
-  annotations:
-    "helm.sh/hook": pre-install,pre-upgrade
-    "helm.sh/hook-weight": "0"
-    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 spec:
   backoffLimit: 3
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 600
   template:
     metadata:
       labels:
@@ -31,6 +33,8 @@ spec:
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        {{- include "user-service.waitForDatabase" . | nindent 8 }}
       containers:
         - name: migrate
           image: {{ include "user-service.image" . }}
@@ -41,22 +45,17 @@ spec:
             - -path=/app/migrations
             - -database=postgres://$(DB_USER)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
             - up
+          envFrom:
+            - configMapRef:
+                name: {{ include "user-service.fullname" . }}-config
           # Пароль передаётся через переменную окружения драйвера и не попадает
           # в строку запуска процесса.
           env:
-            - name: DB_HOST
-              value: {{ .Values.config.db.host | quote }}
-            - name: DB_PORT
-              value: {{ .Values.config.db.port | quote }}
-            - name: DB_NAME
-              value: {{ .Values.config.db.name | quote }}
-            - name: DB_USER
-              value: {{ .Values.config.db.user | quote }}
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.dbCredentials.secretName }}
-                  key: {{ .Values.dbCredentials.passwordKey }}
+                  name: {{ include "user-service.secretName" . }}
+                  key: password
           resources:
             requests:
               cpu: 10m

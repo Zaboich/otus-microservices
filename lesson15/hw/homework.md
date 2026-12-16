@@ -5,12 +5,14 @@
 доступы к базе - в Secret, миграции применяет Job. Снаружи сервис доступен через Ingress по адресу
 `http://arch.homework/api/v1/user/{userId}`.
 
+Всё перечисленное целиком ставится одним автономным Helm-чартом, это задание со звёздочкой в конце документа.
+
 Во всех командах контекст кластера задан явно: `--context minikube` у kubectl и `--kube-context minikube` у helm.
 Так сделано потому, что текущий контекст в моём kubeconfig указывает на другой кластер. Если текущий контекст
 уже minikube, эти флаги можно опустить.
 
 ## Состав
-* [user-service-chart/](user-service-chart/) | Helm-чарт приложения
+* [user-service-chart/](user-service-chart/) - автономный Helm-чарт: приложение, PostgreSQL (подчарт), Secret, миграции и Ingress
 * [user-service/](user-service/) - сервис на Go: код, тесты, миграции, Dockerfile, Makefile  
 * [user-service/api/openapi.yaml](user-service/api/openapi.yaml) - контракт API с теми кодами ответов, которые возвращает сервис  
 * [k8s/](k8s/) - манифесты Kubernetes  
@@ -245,14 +247,25 @@ docker run --rm --network host -v "$PWD":/etc/newman:Z docker.io/postman/newman:
 Коллекция lesson 12 на том же хосте после установки этого ДЗ тоже проходит: `GET /health`,
 `GET /otusapp/test/health` и оба 404 отвечают как раньше.
 
-## Задание со звёздочкой: Helm-чарт приложения
+## Задание со звёздочкой: автономный Helm-чарт
 
-[user-service-chart/](user-service-chart/) шаблонизирует те же объекты, что и каталог `k8s/`:
+[user-service-chart/](user-service-chart/) ставит всё задание одной командой: 
+* PostgreSQL, 
+* Secret с паролями, 
+* ConfigMap, 
+* миграции, 
+* приложение
+* Ingress. 
+Предварительно применять манифесты из `k8s/` не нужно. Каталог `k8s/`
+выше остаётся основным решением, а чарт собирает те же объекты в один релиз.
 
 ```
 user-service-chart/
-  Chart.yaml
+  Chart.yaml                      зависимость от подчарта postgresql
+  Chart.lock                      версия и контрольная сумма зависимости
   values.yaml
+  charts/
+    postgresql-18.12.34.tgz        подчарт Bitnami, лежит в репозитории
   templates/
     _helpers.tpl
     configmap.yaml
@@ -260,68 +273,207 @@ user-service-chart/
     ingress.yaml
     migrate-job.yaml
     NOTES.txt
+    secret.yaml
     service.yaml
     tests/
-      test-connection.yaml
+      test-connection.yaml         helm test
 ```
 
-Что параметризовано в `values.yaml`: число реплик, образ и политика его загрузки, порт Service, класс, host и
-путь Ingress, настройки приложения (порт, логирование, адрес базы), имя Secret с паролем, ресурсы,
-включение миграций.
-
-Отличия от манифестов, которые даёт именно Helm:
-
-* Job миграций - хук `pre-install,pre-upgrade`. Helm ждёт его завершения и удаляет после успеха,
-  поэтому при каждом обновлении Job создаётся заново, и иммутабельность шаблона Job не мешает.
-* В Deployment добавлена аннотация `checksum/config` с суммой ConfigMap: при изменении настроек поды
-  пересоздаются сами.
-* Secret чарт не создаёт, а ссылается на существующий, как и чарт PostgreSQL.
-* `helm test` запускает под из образа сервиса и проверяет `/ready` через Service.
-
-Чарт и каталог `k8s/` - два способа поставить одно и то же: у них общий путь `/api/v1` на `arch.homework`,
-и ingress-nginx не даёт объявить его дважды. Поэтому перед установкой чарта приложение из манифестов
-удаляется, а база и Secret остаются.
+### Установка
 
 ```shell
 helm lint user-service-chart
-helm template user-service user-service-chart -n otus-microservices-15
 
-kubectl --context minikube delete -f k8s/10-configmap.yaml -f k8s/20-migrate-job.yaml \
-  -f k8s/30-deployment.yaml -f k8s/30-service.yaml -f k8s/30-ingress.yaml
-
-helm --kube-context minikube install user-service user-service-chart -n otus-microservices-15
+helm --kube-context minikube install user-service ./user-service-chart -n otus-microservices-15 --create-namespace \
+    --set dbCredentials.adminPassword=654321 --set dbCredentials.userPassword=123456
+    
+helm --kube-context minikube install user-service ./user-service-chart -n otus-microservices-15 --create-namespace --wait --timeout 5m
+kubectl --context minikube -n otus-microservices-15 get pods,jobs
+kubectl --context minikube -n otus-microservices-15 logs job/user-service-migrate-1
 helm --kube-context minikube -n otus-microservices-15 test user-service
 ```
 
-Изменение значений и откат:
-
-```shell
-helm --kube-context minikube -n otus-microservices-15 upgrade user-service user-service-chart \
-  --set replicaCount=3 --set config.logLevel=debug
-helm --kube-context minikube -n otus-microservices-15 history user-service
-helm --kube-context minikube -n otus-microservices-15 rollback user-service 1
+```
+NAME: user-service
+LAST DEPLOYED: Wed Dec 16 00:23:18 2026
+NAMESPACE: otus-microservices-15
+STATUS: deployed
+REVISION: 1
 ```
 
-После `upgrade` в кластере 3 реплики, поды пересозданы, потому что изменилась сумма ConfigMap, а хук миграций
-отработал снова. После `rollback` снова 2 реплики:
+```
+NAME                                READY   STATUS      RESTARTS   AGE
+pod/postgres-postgresql-0           1/1     Running     0          18s
+pod/user-service-5b5494c84f-bc7jc   1/1     Running     0          18s
+pod/user-service-5b5494c84f-rnjr5   1/1     Running     0          18s
+pod/user-service-migrate-1-c62lg   0/1     Completed   0          18s
+
+NAME                               STATUS     COMPLETIONS   DURATION   AGE
+job.batch/user-service-migrate-1   Complete   1/1           18s        18s
+```
 
 ```
-REVISION  STATUS      CHART              APP VERSION  DESCRIPTION
-1         superseded  user-service-0.1.0  1.0.0      Install complete
-2         superseded  user-service-0.1.0  1.0.0      Upgrade complete
-3         deployed    user-service-0.1.0  1.0.0      Rollback to 1
+2026/12/15 21:23:35 Start buffering 1/u create_users
+2026/12/15 21:23:35 Read and execute 1/u create_users
+2026/12/15 21:23:35 Finished 1/u create_users (read 3.727309ms, ran 20.140641ms)
+2026/12/15 21:23:35 Finished after 25.45513ms
+2026/12/15 21:23:35 Closing source and database
 ```
 
-С чартом коллекция Postman проходит с тем же результатом: 13 запросов, 24 проверки, 0 провалов.
+```
+TEST SUITE:     user-service-test-connection
+Last Started:   Wed Dec 16 00:23:38 2026
+Last Completed: Wed Dec 16 00:23:41 2026
+Phase:          Succeeded
+```
 
-Возврат к манифестам:
+От пустого namespace до готового сервиса проходит около 17 секунд, из них примерно 15 занимает запуск PostgreSQL.
+Коллекция Postman на стенде из чарта проходит с тем же результатом: 13 запросов, 24 проверки, 0 провалов.
+
+Сразу после возврата `helm install --wait` ingress-nginx ещё до секунды может отвечать 503: Helm дождался готовности
+подов, а контроллер обновляет их список с небольшой задержкой.
+
+### Как устроен чарт
+
+* **PostgreSQL** приходит подчартом [bitnami/postgresql](https://github.com/bitnami/charts/tree/main/bitnami/postgresql)
+  18.12.34 (PostgreSQL 18.7.0). Его настройки в `values.yaml` те же, что в [postgres/values.yaml](postgres/values.yaml):
+  standalone, digest образа, пользователь `app`, база `users`, PVC 1Gi. Зависимость зафиксирована в `Chart.lock`,
+  архив подчарта лежит в `charts/`. После изменения `Chart.yaml` зависимости пересобираются командой
+  `helm dependency build user-service-chart`.
+* **Secret с паролями** создаёт сам чарт, [templates/secret.yaml](user-service-chart/templates/secret.yaml):
+  ключи `postgres-password` (администратор) и `password` (пользователь приложения). Пароли генерируются при
+  установке, в values и в git их нет. Подчарт получает этот Secret через `postgresql.auth.existingSecret`, а шаблон
+  проверяет, что имя в values совпадает с именем создаваемого Secret.
+  Свои пароли задают при первой установке:
+
+  ```shell
+  helm --kube-context minikube install user-service ./user-service-chart -n otus-microservices-15 --create-namespace \
+    --set dbCredentials.adminPassword=... --set dbCredentials.userPassword=...
+  ```
+
+* **ConfigMap** берёт адрес базы, порт, имя базы и пользователя из значений подчарта, поэтому они заданы один раз
+  и не расходятся с базой.
+* **Миграции** применяет обычный Job `user-service-migrate-<номер ревизии>`, а не хук Helm. База ставится вместе
+  с релизом, поэтому хук `pre-install` не смог бы к ней подключиться. Хук `post-install` с флагом `--wait` тоже
+  не годится: Helm ждёт готовности приложения, а приложение не готово, пока нет миграций. Job создаётся вместе
+  с остальными ресурсами, его init-контейнер ждёт подключения к базе, затем запускается `migrate up`. Номер ревизии
+  в имени нужен потому, что шаблон завершённого Job неизменяем. Законченный Job удаляется через 10 минут.
+* **Приложение** ждёт базу в таком же init-контейнере: без него поды падали бы в CrashLoopBackOff, пока
+  PostgreSQL запускается. Readiness, как и в манифестах, проверяет наличие таблицы `users`, так что трафик идёт
+  к подам только после миграций.
+* Селектор Service требует метку `app.kubernetes.io/component: api`, которая есть только у подов Deployment.
+  Без неё в Service попадали бы поды Job-а миграций и `helm test`, а у них нет сервера на этом порту.
+* В Deployment есть аннотация `checksum/config` с суммой ConfigMap: при изменении настроек поды пересоздаются сами.
+* `helm test` запускает под из образа сервиса и проверяет `/ready` через Service.
+
+Имена объектов не зависят от имени релиза (`fullnameOverride: user-service`), поэтому в одном namespace ставится
+только один экземпляр чарта.
+
+### Пароли и данные переживают удаление релиза
+
+После `helm uninstall` в namespace остаются PVC `data-postgres-postgresql-0`, который Kubernetes сохраняет после
+удаления StatefulSet, и Secret `user-service-db-credentials`, помеченный `helm.sh/resource-policy: keep`.
+Повторная установка подключается к той же базе: пароль в ней не меняется, пользователи остаются.
 
 ```shell
 helm --kube-context minikube uninstall user-service -n otus-microservices-15
-kubectl --context minikube apply -f k8s/
+kubectl --context minikube -n otus-microservices-15 get pvc,secret
+helm --kube-context minikube install user-service ./user-service-chart -n otus-microservices-15 --wait --timeout 5m
+```
+
+```
+NAME                                               STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/data-postgres-postgresql-0   Bound    pvc-a1c267b3-30b0-4b36-8fdb-ad66f842b3a6   1Gi        RWO            standard       <unset>                 2m59s
+
+NAME                                 TYPE     DATA   AGE
+secret/user-service-db-credentials   Opaque   2      2m59s
+```
+
+Сохранённый Secret здесь обязателен. Без него чарт сгенерировал бы новый пароль, а база на диске инициализирована
+старым, и приложение получило бы `password authentication failed for user "app"`.
+
+Пароль из `dbCredentials` имеет силу только при первой установке. Если Secret уже есть, а значение в values другое,
+установка останавливается до применения изменений, потому что база инициализирована прежним паролем:
+
+```
+Error: UPGRADE FAILED: execution error at (user-service/templates/secret.yaml:28:8): dbCredentials.userPassword differs from the password in the existing Secret user-service-db-credentials: the database was initialized with the stored one, change it in the database and in the Secret instead
+```
+
+Пароль установленной базы меняют в таком порядке (на стенде проверен для роли `app`):
+
+1. В самой базе выполнить `ALTER ROLE app WITH PASSWORD '...'`, для администратора - то же для роли `postgres`,
+   например через `psql` в поде `postgres-postgresql-0`.
+2. Записать те же значения в ключи `password` и `postgres-password` Secret `user-service-db-credentials`.
+3. Перезапустить поды приложения: `kubectl --context minikube -n otus-microservices-15 rollout restart deployment/user-service`.
+   Поды получают пароль переменной окружения и читают его только при создании.
+
+После этого приложение отвечает, `helm test` и `helm upgrade` проходят. Встроенный в подчарт Job смены паролей
+(`passwordUpdateJob`) здесь не подходит: он хук `pre-upgrade` и читает новый пароль из `auth.existingSecret` в тот
+момент, когда Secret ещё содержит старый.
+
+### Обновление и откат
+
+```shell
+helm --kube-context minikube upgrade user-service ./user-service-chart -n otus-microservices-15 --set replicaCount=3 --wait --timeout 5m
+kubectl --context minikube -n otus-microservices-15 get deploy,jobs
+helm --kube-context minikube -n otus-microservices-15 history user-service
+helm --kube-context minikube rollback user-service 1 -n otus-microservices-15 --wait
+```
+
+```
+NAME                           READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/user-service   3/3     3            3           27s
+
+NAME                               STATUS     COMPLETIONS   DURATION   AGE
+job.batch/user-service-migrate-2   Complete   1/1           6s         6s
+```
+
+```
+REVISION  UPDATED                 STATUS      CHART              APP VERSION  DESCRIPTION
+1         Wed Dec 16 00:23:48 2026 superseded  user-service-0.2.0  1.0.0       Install complete
+2         Wed Dec 16 00:24:09 2026 superseded  user-service-0.2.0  1.0.0       Upgrade complete
+3         Wed Dec 16 00:24:17 2026 deployed    user-service-0.2.0  1.0.0       Rollback to 1
+```
+
+При upgrade создаётся Job миграций новой ревизии, а Job прежней удаляется. Миграции выполняются при каждом upgrade
+и rollback: применённые версии пропускаются, в логе `no change`. После rollback снова 2 реплики. Пароль в Secret
+на этих операциях не меняется.
+
+### Ограничения
+
+* Поставить чарт поверх стенда на манифестах в том же namespace нельзя: объекты называются так же, а StatefulSet
+  базы принадлежит другому релизу. Helm отказывается, ничего не меняя:
+
+  ```
+  Error: INSTALLATION FAILED: Unable to continue with install: NetworkPolicy "postgres-postgresql" in namespace "otus-microservices-15" exists and cannot be imported into the current release: invalid ownership metadata; annotation validation error: key "meta.helm.sh/release-name" must equal "user-service": current value is "postgres"
+  ```
+
+  То же со стендом на предыдущей версии чарта 0.1.0, где база ставилась отдельным релизом: и `helm upgrade`, и
+  установка нового чарта после `helm uninstall` старого падают с этой ошибкой (`Unable to continue with update`
+  и `install` соответственно), прежний стенд продолжает работать.
+
+  Перед установкой чарта удалите namespace прежнего стенда. В обратную сторону так же: пароли из
+  `k8s/10-secret.yaml` не совпадут с паролями, которыми базу инициализировал чарт.
+* Upgrade, который приносит новую миграцию, запускает Job и новые поды одновременно. Readiness проверяет только
+  наличие таблицы `users`, поэтому на короткое время новый код может получить трафик до применения миграции.
+  Это закрывается проверкой версии миграций в `/ready`.
+* `helm template` не обращается к кластеру, поэтому в выводе у Secret случайные пароли, а не те, что в кластере.
+  Значения из кластера подставляет `--dry-run=server`.
+* Второй стенд из чарта в том же кластере ставится в другой namespace с `--set ingress.enabled=false`: путь `/api/v1`
+  на `arch.homework` уже занят первым.
+
+### Удаление стенда из чарта
+
+`helm uninstall` оставляет Secret и PVC. Удалить всё вместе с данными:
+
+```shell
+helm --kube-context minikube uninstall user-service -n otus-microservices-15
+kubectl --context minikube delete namespace otus-microservices-15
 ```
 
 ## Удаление
+
+Как удаляется стенд из Helm-чарта, написано в разделе со звёздочкой.
 
 Удалить всё, включая базу данных и её данные: вместе с namespace удаляется PVC.
 

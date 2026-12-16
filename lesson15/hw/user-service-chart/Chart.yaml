@@ -1,6 +1,11 @@
 apiVersion: v2
 name: user-service
-description: Сервис пользователей с RESTful CRUD и миграциями схемы
+description: Сервис пользователей с RESTful CRUD, PostgreSQL и миграциями схемы
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "1.0.0"
+
+dependencies:
+  - name: postgresql
+    repository: oci://registry-1.docker.io/bitnamicharts
+    version: 18.12.34

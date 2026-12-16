@@ -1,82 +1,83 @@
+docker run --rm --network host -v "$PWD":/etc/newman:Z docker.io/postman/newman:6-alpine run otus-lesson15.postman_collection.json
 newman
 
 OTUS lesson 15 - user-service
 
 → POST /api/v1/user -> 201 {id, username, firstName, ...}
-  POST http://arch.homework/api/v1/user [201 Created, 305B, 69ms]
+  POST http://arch.homework/api/v1/user [201 Created, 305B, 129ms]
   ✓  Status code is 201
   ✓  Content-Type is application/json
   ✓  Body is the created user
   ✓  Location points to the created user
 
 → GET /api/v1/user/{{userId}} -> 200 {id, username, firstName, ...}
-  GET http://arch.homework/api/v1/user/2 [200 OK, 274B, 7ms]
+  GET http://arch.homework/api/v1/user/1 [200 OK, 274B, 14ms]
   ✓  Status code is 200
   ✓  Body is the created user
 
 → PUT /api/v1/user/{{userId}} -> 200, username without change
-  PUT http://arch.homework/api/v1/user/2 [200 OK, 275B, 7ms]
+  PUT http://arch.homework/api/v1/user/1 [200 OK, 275B, 20ms]
   ✓  Status code is 200
   ✓  Body is the updated user
 
 → GET /api/v1/user/{{userId}} -> 200 {firstName: Julie} after update
-  GET http://arch.homework/api/v1/user/2 [200 OK, 275B, 7ms]
+  GET http://arch.homework/api/v1/user/1 [200 OK, 275B, 9ms]
   ✓  Status code is 200
   ✓  Changes are stored
 
 → DELETE /api/v1/user/{{userId}} -> 204
-  DELETE http://arch.homework/api/v1/user/2 [204 No Content, 88B, 7ms]
+  DELETE http://arch.homework/api/v1/user/1 [204 No Content, 88B, 10ms]
   ✓  Status code is 204
   ✓  Body is empty
 
 → GET /api/v1/user/{{userId}} -> 404 {code: 404, message: user not found}
-  GET http://arch.homework/api/v1/user/2 [404 Not Found, 194B, 5ms]
+  GET http://arch.homework/api/v1/user/1 [404 Not Found, 194B, 9ms]
   ✓  Status code is 404
   ✓  Body is the Error schema
 
 → POST /api/v1/user (duplicate username) -> 409 {code: 409, message: username already exists}
-  POST http://arch.homework/api/v1/user [201 Created, 274B, 5ms]
-  POST http://arch.homework/api/v1/user [409 Conflict, 202B, 6ms]
+  POST http://arch.homework/api/v1/user [201 Created, 274B, 9ms]
+  POST http://arch.homework/api/v1/user [409 Conflict, 202B, 10ms]
   ✓  Status code is 409
   ✓  Body is the Error schema
-  DELETE http://arch.homework/api/v1/user/3 [204 No Content, 88B, 5ms]
+  DELETE http://arch.homework/api/v1/user/2 [204 No Content, 88B, 11ms]
 
 → POST /api/v1/user (invalid email) -> 400 {code: 400, message: field "email" must be an email address}
-  POST http://arch.homework/api/v1/user [400 Bad Request, 222B, 4ms]
+  POST http://arch.homework/api/v1/user [400 Bad Request, 222B, 8ms]
   ✓  Status code is 400
   ✓  Body is the Error schema
 
 → POST /api/v1/user (malformed JSON) -> 400 {code: 400, message: request body must be a JSON object}
-  POST http://arch.homework/api/v1/user [400 Bad Request, 216B, 5ms]
+  POST http://arch.homework/api/v1/user [400 Bad Request, 216B, 8ms]
   ✓  Status code is 400
   ✓  Body is the Error schema
 
 → GET /api/v1/user/abc -> 400 {code: 400, message: userId must be a positive integer}
-  GET http://arch.homework/api/v1/user/abc [400 Bad Request, 215B, 4ms]
+  GET http://arch.homework/api/v1/user/abc [400 Bad Request, 215B, 7ms]
   ✓  Status code is 400
   ✓  Body is the Error schema
 
 → GET /api/v1/users -> 404 {code: 404, message: resource not found}
-  GET http://arch.homework/api/v1/users [404 Not Found, 198B, 5ms]
+  GET http://arch.homework/api/v1/users [404 Not Found, 198B, 11ms]
   ✓  Status code is 404
   ✓  Body is the Error schema
 
-┌─────────────────────────┬──────────────────┬──────────────────┐
-│                         │         executed │           failed │
-├─────────────────────────┼──────────────────┼──────────────────┤
-│              iterations │                1 │                0 │
-├─────────────────────────┼──────────────────┼──────────────────┤
-│                requests │               13 │                0 │
-├─────────────────────────┼──────────────────┼──────────────────┤
-│            test-scripts │               11 │                0 │
-├─────────────────────────┼──────────────────┼──────────────────┤
-│      prerequest-scripts │                1 │                0 │
-├─────────────────────────┼──────────────────┼──────────────────┤
-│              assertions │               24 │                0 │
-├─────────────────────────┴──────────────────┴──────────────────┤
-│ total run duration: 359ms                                     │
-├───────────────────────────────────────────────────────────────┤
-│ total data received: 920B (approx)                            │
-├───────────────────────────────────────────────────────────────┤
-│ average response time: 10ms [min: 4ms, max: 69ms, s.d.: 16ms] │
-└───────────────────────────────────────────────────────────────┘
+┌─────────────────────────┬───────────────────┬──────────────────┐
+│                         │          executed │           failed │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│              iterations │                 1 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│                requests │                13 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│            test-scripts │                11 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│      prerequest-scripts │                 1 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│              assertions │                24 │                0 │
+├─────────────────────────┴───────────────────┴──────────────────┤
+│ total run duration: 638ms                                      │
+├────────────────────────────────────────────────────────────────┤
+│ total data received: 920B (approx)                             │
+├────────────────────────────────────────────────────────────────┤
+│ average response time: 19ms [min: 7ms, max: 129ms, s.d.: 31ms] │
+└────────────────────────────────────────────────────────────────┘

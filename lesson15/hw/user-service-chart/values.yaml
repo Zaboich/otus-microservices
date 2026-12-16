@@ -1,7 +1,9 @@
 # Значения по умолчанию для user-service.
 
 nameOverride: ""
-fullnameOverride: ""
+# Имена объектов не зависят от имени релиза: user-service, user-service-config,
+# user-service-db-credentials, user-service-migrate-<номер ревизии>.
+fullnameOverride: user-service
 
 replicaCount: 2
 
@@ -21,24 +23,23 @@ ingress:
   # Сервис сам обслуживает префикс /api/v1, rewrite не нужен.
   path: /api/v1
 
-# Настройки приложения. Всё, кроме пароля, попадает в ConfigMap чарта.
+# Настройки приложения. Пароль в ConfigMap не попадает: он читается из Secret.
+# Адрес базы данных, её имя и пользователь заданы один раз - в значениях
+# подчарта postgresql, откуда их берёт ConfigMap.
 config:
   httpPort: 8000
   logLevel: info
-  db:
-    # Сервис PostgreSQL, который создаёт чарт: <имя релиза>-postgresql.
-    host: postgres-postgresql
-    port: 5432
-    name: users
-    user: app
 
-# Secret с паролями чарт не создаёт, а ссылается на существующий: тот же
-# Secret использует чарт PostgreSQL (auth.existingSecret).
+# Доступы к базе данных. Чарт создаёт Secret с ключами postgres-password
+# (администратор postgres) и password (пользователь приложения) и отдаёт его
+# подчату postgresql.
 dbCredentials:
-  secretName: user-service-db-credentials
-  passwordKey: password
+  # Пустое значение - пароль генерируется при установке. Пока Secret существует, чарт берёт пароли из него, поэтому переустановка подключается к той же базе.
+  # Значение имеет смысл только при первой установке: если Secret уже есть и пароль в нём другой, установка останавливается.
+  adminPassword: "admin_pass"
+  userPassword: "user_pass"
 
-# Миграции выполняются Job-хуком до установки и до обновления релиза.
+# Миграции применяет Job из образа сервиса.
 migrations:
   enabled: true
 
@@ -49,3 +50,28 @@ resources:
   limits:
     cpu: 250m
     memory: 64Mi
+
+# PostgreSQL ставится вместе с приложением как подчат Bitnami.
+postgresql:
+  architecture: standalone
+  # Имя объектов базы данных, Service: postgres-postgresql:5432.
+  fullnameOverride: postgres-postgresql
+  image:
+    # У образа bitnami/postgresql нет семантических тегов, чарт по умолчанию ставит latest. Зафиксирован digest образа PostgreSQL 18.7.0 (appVersion чарта), чтобы установка была воспроизводимой.
+    digest: sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567
+  auth:
+    username: app
+    database: users
+    # Должен совпадать с именем Secret, который создаёт этот чарт. Другое имя
+    # приведёт к ошибке установки.
+    existingSecret: user-service-db-credentials
+  primary:
+    persistence:
+      size: 1Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi

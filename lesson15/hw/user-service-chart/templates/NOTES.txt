@@ -1,4 +1,4 @@
-Сервис пользователей установлен в namespace {{ .Release.Namespace }}.
+Сервис пользователей и его база данных установлены в namespace {{ .Release.Namespace }}.
 
 {{- if .Values.ingress.enabled }}
 
@@ -7,14 +7,23 @@ API доступен по адресу:
 
 {{- end }}
 
-Проверка:
-  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "user-service.fullname" . }}
-  helm -n {{ .Release.Namespace }} test {{ .Release.Name }}
+База данных: {{ .Values.postgresql.fullnameOverride }}:{{ .Values.postgresql.containerPorts.postgresql }},
+пользователь {{ .Values.postgresql.auth.username }}, база {{ .Values.postgresql.auth.database }}.
+
+Пароли сгенерированы при установке и лежат в Secret {{ include "user-service.secretName" . }},
+в values их нет. Посмотреть пароль пользователя приложения:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "user-service.secretName" . }} -o jsonpath='{.data.password}' | base64 -d
+
+Secret и том с данными переживают helm uninstall, поэтому повторная установка
+подключается к той же базе. Чтобы начать с чистой базы, удалите namespace.
 
 {{- if .Values.migrations.enabled }}
 
-Миграции применены Job-хуком до запуска сервиса.
+Миграции применяет Job {{ include "user-service.fullname" . }}-migrate-{{ .Release.Revision }},
+через 10 минут после завершения он удаляется:
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "user-service.fullname" . }}-migrate-{{ .Release.Revision }}
 {{- end }}
 
-Пароль базы данных читается из Secret {{ .Values.dbCredentials.secretName }},
-он должен существовать до установки чарта.
+Проверка:
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "user-service.fullname" . }}
+  helm -n {{ .Release.Namespace }} test {{ .Release.Name }}

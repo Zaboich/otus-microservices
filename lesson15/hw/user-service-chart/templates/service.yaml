@@ -7,8 +7,11 @@ metadata:
     {{- include "user-service.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.service.type }}
+  # Метка component есть только у подов Deployment. Без неё селектор забирал бы
+  # и поды Job-а с миграциями и helm test: у них нет сервера на этом порту.
   selector:
     {{- include "user-service.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: api
   ports:
     - name: http
       port: {{ .Values.service.port }}

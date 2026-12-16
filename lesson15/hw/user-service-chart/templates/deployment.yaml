@@ -10,10 +10,12 @@ spec:
   selector:
     matchLabels:
       {{- include "user-service.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
   template:
     metadata:
       labels:
         {{- include "user-service.labels" . | nindent 8 }}
+        app.kubernetes.io/component: api
       annotations:
         # Переменные приходят из ConfigMap, поэтому при любом его изменении
         # сумма меняется и поды пересоздаются.
@@ -25,6 +27,10 @@ spec:
         runAsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
+      # Пока база не поднялась, сервис ждёт в init-контейнере, а не падает
+      # при старте: без доступа к базе он не запускается.
+      initContainers:
+        {{- include "user-service.waitForDatabase" . | nindent 8 }}
       containers:
         - name: {{ .Chart.Name }}
           image: {{ include "user-service.image" . }}
@@ -39,8 +45,8 @@ spec:
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.dbCredentials.secretName }}
-                  key: {{ .Values.dbCredentials.passwordKey }}
+                  name: {{ include "user-service.secretName" . }}
+                  key: password
           readinessProbe:
             httpGet:
               path: /ready
